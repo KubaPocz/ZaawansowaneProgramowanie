@@ -1,7 +1,7 @@
 from sqlalchemy import Float, ForeignKey, Index, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from db import Base
+from Database import Base
 
 
 class Rating(Base):

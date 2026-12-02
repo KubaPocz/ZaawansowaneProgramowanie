@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 import os
-from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Iterator
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -50,6 +52,6 @@ def get_session() -> Iterator[Session]:
 
 def init_db() -> None:
     # importy rejestrują tabele w Base.metadata
-    import Movie, Link, Rating, Tag  # noqa: F401
+    import Models.Movie, Models.Link, Models.Rating, Models.Tag  # noqa: F401
 
     Base.metadata.create_all(engine)
