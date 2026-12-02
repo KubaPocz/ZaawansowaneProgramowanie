@@ -7,14 +7,30 @@ from sqlalchemy.orm import Session
 from Models.Movie import Movie
 from Models.Rating import Rating
 from Models.Tag import Tag
+from Models.Link import Link  # dodaj obok pozostałych importów modeli
 
+
+def list_movies(session: Session, limit: int | None = None, offset: int = 0) -> list[Movie]:
+    stmt = select(Movie).order_by(Movie.id).limit(limit).offset(offset)
+    return list(session.scalars(stmt))
+
+
+def list_links(session: Session, limit: int | None = None, offset: int = 0) -> list[Link]:
+    stmt = select(Link).order_by(Link.movieId).limit(limit).offset(offset)
+    return list(session.scalars(stmt))
+
+
+def list_ratings(session: Session, limit: int | None = None, offset: int = 0) -> list[Rating]:
+    stmt = select(Rating).order_by(Rating.id).limit(limit).offset(offset)
+    return list(session.scalars(stmt))
+
+
+def list_tags(session: Session, limit: int | None = None, offset: int = 0) -> list[Tag]:
+    stmt = select(Tag).order_by(Tag.id).limit(limit).offset(offset)
+    return list(session.scalars(stmt))
 
 def get_movie(session: Session, movie_id: int) -> Movie | None:
     return session.get(Movie, movie_id)
-
-
-def list_movies(session: Session, limit: int = 50, offset: int = 0) -> list[Movie]:
-    return list(session.scalars(select(Movie).order_by(Movie.id).limit(limit).offset(offset)))
 
 
 def search_movies_by_title(session: Session, text: str, limit: int = 50) -> list[Movie]:
