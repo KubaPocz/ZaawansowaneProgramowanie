@@ -18,3 +18,6 @@ class Link(Base):
         self.movieId = movieId
         self.imdbId = imdbId
         self.tmdbId = tmdbId
+
+    def __repr__(self):
+        return f"Link(movie={self.movieId}, imdb={self.imdbId}, tmdb={self.tmdbId})"

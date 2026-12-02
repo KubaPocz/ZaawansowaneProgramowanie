@@ -1,8 +1,8 @@
 """Zapytania do bazy - zastępują czytanie z plików.
 Każda funkcja dostaje Session (Depends(get_session) albo session_scope())."""
+from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from __future__ import annotations
 
 from Models.Movie import Movie
 from Models.Rating import Rating

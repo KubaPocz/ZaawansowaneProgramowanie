@@ -52,6 +52,6 @@ def get_session() -> Iterator[Session]:
 
 def init_db() -> None:
     # importy rejestrują tabele w Base.metadata
-    import Models.Movie, Models.Link, Models.Rating, Models.Tag  # noqa: F401
+    import Models  # noqa: F401
 
     Base.metadata.create_all(engine)
