@@ -1,65 +1,121 @@
-"""Zapytania do bazy - zastępują czytanie z plików.
-Każda funkcja dostaje Session (Depends(get_session) albo session_scope())."""
+"""Zapytania do bazy (czysty sqlite3) - zastępują czytanie z plików.
+Każda funkcja dostaje połączenie (Depends(get_connection) albo db_connection())."""
 from __future__ import annotations
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
+import sqlite3
+
+from Models.Link import Link
 from Models.Movie import Movie
 from Models.Rating import Rating
 from Models.Tag import Tag
-from Models.Link import Link  # dodaj obok pozostałych importów modeli
 
 
-def list_movies(session: Session, limit: int | None = None, offset: int = 0) -> list[Movie]:
-    stmt = select(Movie).order_by(Movie.id).limit(limit).offset(offset)
-    return list(session.scalars(stmt))
+# --- wiersz z bazy -> obiekt modelu ---
+
+def _movie(row) -> Movie:
+    genres = row["genres"].split("|") if row["genres"] else []
+    return Movie(row["movieId"], row["title"], genres)
 
 
-def list_links(session: Session, limit: int | None = None, offset: int = 0) -> list[Link]:
-    stmt = select(Link).order_by(Link.movieId).limit(limit).offset(offset)
-    return list(session.scalars(stmt))
+def _link(row) -> Link:
+    return Link(row["movieId"], row["imdbId"], row["tmdbId"])
 
 
-def list_ratings(session: Session, limit: int | None = None, offset: int = 0) -> list[Rating]:
-    stmt = select(Rating).order_by(Rating.id).limit(limit).offset(offset)
-    return list(session.scalars(stmt))
+def _rating(row) -> Rating:
+    return Rating(row["userId"], row["movieId"], row["rating"], row["timestamp"])
 
 
-def list_tags(session: Session, limit: int | None = None, offset: int = 0) -> list[Tag]:
-    stmt = select(Tag).order_by(Tag.id).limit(limit).offset(offset)
-    return list(session.scalars(stmt))
-
-def get_movie(session: Session, movie_id: int) -> Movie | None:
-    return session.get(Movie, movie_id)
+def _tag(row) -> Tag:
+    return Tag(row["userId"], row["movieId"], row["tag"], row["timestamp"])
 
 
-def search_movies_by_title(session: Session, text: str, limit: int = 50) -> list[Movie]:
-    return list(session.scalars(select(Movie).where(Movie.title.ilike(f"%{text}%")).limit(limit)))
+def _limit(limit):
+    return -1 if limit is None else limit  # w SQLite LIMIT -1 = bez limitu
 
 
-def movies_by_genre(session: Session, genre: str) -> list[Movie]:
-    return list(session.scalars(select(Movie).where(Movie.genres.contains(genre))))
+def _like(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
-def ratings_for_movie(session: Session, movie_id: int) -> list[Rating]:
-    return list(session.scalars(select(Rating).where(Rating.movieId == movie_id)))
+# --- listy (cała tabela, opcjonalnie z limitem) ---
+
+def list_movies(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0) -> list[Movie]:
+    rows = conn.execute("SELECT * FROM movies ORDER BY movieId LIMIT ? OFFSET ?", (_limit(limit), offset))
+    return [_movie(r) for r in rows]
 
 
-def average_rating(session: Session, movie_id: int) -> float | None:
-    return session.scalar(select(func.avg(Rating.rating)).where(Rating.movieId == movie_id))
+def list_links(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0) -> list[Link]:
+    rows = conn.execute("SELECT * FROM links ORDER BY movieId LIMIT ? OFFSET ?", (_limit(limit), offset))
+    return [_link(r) for r in rows]
 
 
-def top_rated(session: Session, min_votes: int = 50, limit: int = 10):
-    stmt = (
-        select(Movie.id, Movie.title, func.avg(Rating.rating).label("avg"), func.count(Rating.id).label("votes"))
-        .join(Rating, Rating.movieId == Movie.id)
-        .group_by(Movie.id)
-        .having(func.count(Rating.id) >= min_votes)
-        .order_by(func.avg(Rating.rating).desc())
-        .limit(limit)
+def list_ratings(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0) -> list[Rating]:
+    rows = conn.execute("SELECT * FROM ratings ORDER BY id LIMIT ? OFFSET ?", (_limit(limit), offset))
+    return [_rating(r) for r in rows]
+
+
+def list_tags(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0) -> list[Tag]:
+    rows = conn.execute("SELECT * FROM tags ORDER BY id LIMIT ? OFFSET ?", (_limit(limit), offset))
+    return [_tag(r) for r in rows]
+
+
+# --- pojedyncze rekordy i wyszukiwanie ---
+
+def get_movie(conn: sqlite3.Connection, movie_id: int) -> Movie | None:
+    row = conn.execute("SELECT * FROM movies WHERE movieId = ?", (movie_id,)).fetchone()
+    return _movie(row) if row else None
+
+
+def get_link(conn: sqlite3.Connection, movie_id: int) -> Link | None:
+    row = conn.execute("SELECT * FROM links WHERE movieId = ?", (movie_id,)).fetchone()
+    return _link(row) if row else None
+
+
+def search_movies_by_title(conn: sqlite3.Connection, text: str, limit: int = 50) -> list[Movie]:
+    rows = conn.execute(
+        "SELECT * FROM movies WHERE title LIKE ? ESCAPE '\\' ORDER BY movieId LIMIT ?",
+        (_like(text), limit),
     )
-    return session.execute(stmt).all()
+    return [_movie(r) for r in rows]
 
 
-def tags_for_movie(session: Session, movie_id: int) -> list[str]:
-    return list(session.scalars(select(Tag.tag).where(Tag.movieId == movie_id)))
+def movies_by_genre(conn: sqlite3.Connection, genre: str) -> list[Movie]:
+    # dopasowanie całego gatunku (po separatorze |), nie fragmentu nazwy
+    rows = conn.execute(
+        "SELECT * FROM movies WHERE '|' || genres || '|' LIKE ? ESCAPE '\\' ORDER BY movieId",
+        (_like("|" + genre + "|"),),
+    )
+    return [_movie(r) for r in rows]
+
+
+# --- oceny i tagi ---
+
+def ratings_for_movie(conn: sqlite3.Connection, movie_id: int) -> list[Rating]:
+    rows = conn.execute("SELECT * FROM ratings WHERE movieId = ? ORDER BY id", (movie_id,))
+    return [_rating(r) for r in rows]
+
+
+def average_rating(conn: sqlite3.Connection, movie_id: int) -> float | None:
+    return conn.execute("SELECT AVG(rating) FROM ratings WHERE movieId = ?", (movie_id,)).fetchone()[0]
+
+
+def top_rated(conn: sqlite3.Connection, min_votes: int = 50, limit: int = 10) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT m.movieId AS id, m.title AS title, AVG(r.rating) AS avg, COUNT(*) AS votes
+        FROM movies m
+        JOIN ratings r ON r.movieId = m.movieId
+        GROUP BY m.movieId
+        HAVING COUNT(*) >= ?
+        ORDER BY avg DESC
+        LIMIT ?
+        """,
+        (min_votes, limit),
+    )
+    return [dict(r) for r in rows]
+
+
+def tags_for_movie(conn: sqlite3.Connection, movie_id: int) -> list[str]:
+    rows = conn.execute("SELECT tag FROM tags WHERE movieId = ? ORDER BY id", (movie_id,))
+    return [r["tag"] for r in rows]

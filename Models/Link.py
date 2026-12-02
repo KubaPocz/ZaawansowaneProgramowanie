@@ -1,19 +1,4 @@
-from sqlalchemy import ForeignKey, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from typing import Optional
-
-from Database import Base
-
-
-class Link(Base):
-    __tablename__ = "links"
-
-    movieId: Mapped[Optional[int]] = mapped_column(ForeignKey("movies.movieId", ondelete="CASCADE"), primary_key=True)
-    imdbId: Mapped[Optional[str]] = mapped_column(String)  # string, żeby nie gubić zer wiodących
-    tmdbId: Mapped[Optional[int]] = mapped_column(Integer)
-
-    movie = relationship("Movie", back_populates="link")
-
+class Link:
     def __init__(self, movieId, imdbId, tmdbId):
         self.movieId = movieId
         self.imdbId = imdbId

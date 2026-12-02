@@ -1,19 +1,13 @@
-"""Jednorazowy import CSV do SQLite.
+"""Jednorazowy import CSV do SQLite (czysty sqlite3).
 
-    python load_data.py --data-dir data
+    python LoadData.py --data-dir data
 """
 import argparse
 import csv
 from itertools import islice
 from pathlib import Path
 
-from sqlalchemy import delete, insert
-
-from Database import init_db, session_scope
-from Models.Link import Link
-from Models.Movie import Movie
-from Models.Rating import Rating
-from Models.Tag import Tag
+from Database import db_connection, init_db
 
 BATCH = 10_000
 
@@ -23,13 +17,15 @@ def _read(path: Path):
         yield from csv.DictReader(f)
 
 
-def _bulk_insert(session, model, rows) -> int:
+def _insert_many(conn, sql, rows) -> int:
     it = iter(rows)
     total = 0
-    while batch := list(islice(it, BATCH)):
-        session.execute(insert(model), batch)
+    while True:
+        batch = list(islice(it, BATCH))
+        if not batch:
+            return total
+        conn.executemany(sql, batch)
         total += len(batch)
-    return total
 
 
 def _opt_int(value):
@@ -38,48 +34,40 @@ def _opt_int(value):
 
 def load(data_dir: Path) -> None:
     init_db()
-    with session_scope() as s:
-        # idempotentnie: czyścimy od tabel zależnych
-        for model in (Rating, Tag, Link, Movie):
-            s.execute(delete(model))
+    with db_connection() as conn:
+        # idempotentnie: czyścimy od tabel zależnych (klucze obce są włączone)
+        for table in ("ratings", "tags", "links", "movies"):
+            conn.execute(f"DELETE FROM {table}")
 
         movies = [
-            {"id": int(r["movieId"]), "title": r["title"], "genres": r["genres"]}
+            (int(r["movieId"]), r["title"], r["genres"])
             for r in _read(data_dir / "movies.csv")
         ]
-        ids = {m["id"] for m in movies}
-        print("movies :", _bulk_insert(s, Movie, movies))
+        ids = {m[0] for m in movies}
+        print("movies :", _insert_many(conn, "INSERT INTO movies (movieId, title, genres) VALUES (?, ?, ?)", movies))
 
         links = (
-            {"movieId": int(r["movieId"]), "imdbId": r["imdbId"] or None, "tmdbId": _opt_int(r["tmdbId"])}
+            (int(r["movieId"]), r["imdbId"] or None, _opt_int(r["tmdbId"]))
             for r in _read(data_dir / "links.csv")
             if int(r["movieId"]) in ids
         )
-        print("links  :", _bulk_insert(s, Link, links))
+        print("links  :", _insert_many(conn, "INSERT INTO links (movieId, imdbId, tmdbId) VALUES (?, ?, ?)", links))
 
         ratings = (
-            {
-                "userId": int(r["userId"]),
-                "movieId": int(r["movieId"]),
-                "rating": float(r["rating"]),
-                "timestamp": int(r["timestamp"]),
-            }
+            (int(r["userId"]), int(r["movieId"]), float(r["rating"]), int(r["timestamp"]))
             for r in _read(data_dir / "ratings.csv")
             if int(r["movieId"]) in ids
         )
-        print("ratings:", _bulk_insert(s, Rating, ratings))
+        print("ratings:", _insert_many(
+            conn, "INSERT INTO ratings (userId, movieId, rating, timestamp) VALUES (?, ?, ?, ?)", ratings))
 
         tags = (
-            {
-                "userId": int(r["userId"]),
-                "movieId": int(r["movieId"]),
-                "tag": r["tag"],
-                "timestamp": int(r["timestamp"]),
-            }
+            (int(r["userId"]), int(r["movieId"]), r["tag"], int(r["timestamp"]))
             for r in _read(data_dir / "tags.csv")
             if int(r["movieId"]) in ids
         )
-        print("tags   :", _bulk_insert(s, Tag, tags))
+        print("tags   :", _insert_many(
+            conn, "INSERT INTO tags (userId, movieId, tag, timestamp) VALUES (?, ?, ?, ?)", tags))
 
 
 if __name__ == "__main__":

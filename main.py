@@ -1,10 +1,10 @@
+import sqlite3
 from typing import Optional
 
 from fastapi import Depends, FastAPI, Query
-from sqlalchemy.orm import Session
 
 import Repository as repo
-from Database import get_session, init_db
+from Database import get_connection, init_db
 
 app = FastAPI()
 
@@ -23,45 +23,33 @@ def read_root():
 def load_links(
     limit: Optional[int] = Query(None, ge=1),
     offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session),
+    conn: sqlite3.Connection = Depends(get_connection),
 ):
-    return [
-        {"movieId": l.movieId, "imdbId": l.imdbId, "tmdbId": l.tmdbId}
-        for l in repo.list_links(session, limit, offset)
-    ]
+    return [link.__dict__ for link in repo.list_links(conn, limit, offset)]
 
 
 @app.get("/movies")
 def load_movies(
     limit: Optional[int] = Query(None, ge=1),
     offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session),
+    conn: sqlite3.Connection = Depends(get_connection),
 ):
-    return [
-        {"id": m.id, "title": m.title, "genres": m.genres.split("|") if m.genres else []}
-        for m in repo.list_movies(session, limit, offset)
-    ]
+    return [movie.__dict__ for movie in repo.list_movies(conn, limit, offset)]
 
 
 @app.get("/ratings")
 def load_ratings(
     limit: Optional[int] = Query(None, ge=1),
     offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session),
+    conn: sqlite3.Connection = Depends(get_connection),
 ):
-    return [
-        {"userId": r.userId, "movieId": r.movieId, "rating": r.rating, "timestamp": r.timestamp}
-        for r in repo.list_ratings(session, limit, offset)
-    ]
+    return [rating.__dict__ for rating in repo.list_ratings(conn, limit, offset)]
 
 
 @app.get("/tags")
 def load_tags(
     limit: Optional[int] = Query(None, ge=1),
     offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session),
+    conn: sqlite3.Connection = Depends(get_connection),
 ):
-    return [
-        {"userId": t.userId, "movieId": t.movieId, "tag": t.tag, "timestamp": t.timestamp}
-        for t in repo.list_tags(session, limit, offset)
-    ]
+    return [tag.__dict__ for tag in repo.list_tags(conn, limit, offset)]
