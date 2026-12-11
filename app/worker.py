@@ -21,17 +21,39 @@ from app.detector import PersonDetector, decode_image, draw_detections, load_ima
 WORKER_NAME = f"{socket.gethostname()}-{os.getpid()}"
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 HTTP_HEADERS = {"User-Agent": "person-detection-worker/1.0"}
+DOWNLOAD_TIMEOUT = (5, 10)  # (nawiązanie połączenia, czekanie na kolejne dane) w sekundach
+DOWNLOAD_ATTEMPTS = 3
+RETRY_STATUS_CODES = {429, 500, 502, 503, 504}  # chwilowe błędy serwera - warto spróbować ponownie
 
 
-def download_image(url: str) -> np.ndarray:
-    with requests.get(url, headers=HTTP_HEADERS, timeout=20, stream=True) as response:
+def _download_once(url: str) -> bytes:
+    with requests.get(url, headers=HTTP_HEADERS, timeout=DOWNLOAD_TIMEOUT, stream=True) as response:
         response.raise_for_status()
         data = bytearray()
         for chunk in response.iter_content(chunk_size=64 * 1024):
             data.extend(chunk)
             if len(data) > MAX_DOWNLOAD_BYTES:
                 raise ValueError("Zdjęcie jest za duże (limit 20 MB)")
-    return decode_image(bytes(data))
+    return bytes(data)
+
+
+def _is_temporary(error: requests.RequestException) -> bool:
+    """Zerwane połączenie lub timeout można ponowić; np. 404 nie zniknie przy kolejnej próbie."""
+    if isinstance(error, requests.HTTPError):
+        return error.response is not None and error.response.status_code in RETRY_STATUS_CODES
+    return True
+
+
+def download_image(url: str) -> np.ndarray:
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            return decode_image(_download_once(url))
+        except requests.RequestException as error:
+            if attempt == DOWNLOAD_ATTEMPTS or not _is_temporary(error):
+                raise
+            print(f"[{WORKER_NAME}] Pobieranie {url} nieudane ({type(error).__name__}), "
+                  f"próba {attempt + 1}/{DOWNLOAD_ATTEMPTS}", flush=True)
+            time.sleep(attempt)  # 1 s, potem 2 s
 
 
 def load_source(source_type: str, source: str) -> np.ndarray:
