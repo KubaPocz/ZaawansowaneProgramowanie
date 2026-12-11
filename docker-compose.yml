@@ -2,6 +2,7 @@ services:
   rabbitmq:
     image: rabbitmq:4-management
     container_name: person-detection-rabbitmq
+    restart: unless-stopped   # wstaje sam po restarcie Dockera
     ports:
       - "5672:5672"     # AMQP - API i workery
       - "15672:15672"   # Management Plugin - dashboard (guest / guest)

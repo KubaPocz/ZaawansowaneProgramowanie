@@ -10,6 +10,7 @@ import itertools
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 
 import requests
@@ -50,7 +51,7 @@ def send(api: str, session: requests.Session, kind: str, source: str) -> str:
 
 
 def batch_progress(started_at: str) -> dict:
-    with sqlite3.connect(DB_PATH, timeout=30) as connection:
+    with closing(sqlite3.connect(DB_PATH, timeout=30)) as connection:
         rows = connection.execute(
             "SELECT status, COUNT(*) FROM tasks WHERE created_at >= ? GROUP BY status", (started_at,)
         ).fetchall()

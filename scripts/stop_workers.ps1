@@ -1,4 +1,4 @@
-# Zatrzymuje workery uruchomione przez start_workers.ps1
+﻿# Zatrzymuje workery uruchomione przez start_workers.ps1
 $pidFile = Join-Path (Split-Path -Parent $PSScriptRoot) "logs\workers.pid"
 if (-not (Test-Path $pidFile)) {
     Write-Host "Brak uruchomionych workerów"

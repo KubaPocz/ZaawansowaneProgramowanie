@@ -6,6 +6,7 @@ Kilka workerów naraz = kilka procesów (patrz scripts/start_workers.ps1).
 import json
 import os
 import socket
+import time
 
 import cv2
 import numpy as np
@@ -56,30 +57,52 @@ def process_task(detector: PersonDetector, message: dict) -> None:
         print(f"[{WORKER_NAME}] {task_id}: BŁĄD {error}", flush=True)
 
 
+def consume(detector: PersonDetector, on_connected) -> None:
+    """Jedno połączenie z RabbitMQ: pobiera i przetwarza zadania, dopóki połączenie działa."""
+    connection = pika.BlockingConnection(connection_parameters())
+    try:
+        channel = connection.channel()
+        declare_queue(channel)
+        # worker bierze tylko jedną wiadomość naraz - dzięki temu praca rozkłada się równo
+        channel.basic_qos(prefetch_count=1)
+
+        def on_message(ch, method, properties, body):
+            process_task(detector, json.loads(body))
+            ch.basic_ack(delivery_tag=method.delivery_tag)
+
+        channel.basic_consume(queue=QUEUE_NAME, on_message_callback=on_message)
+        on_connected()
+        print(f"[{WORKER_NAME}] Czekam na zadania z kolejki '{QUEUE_NAME}'...", flush=True)
+        channel.start_consuming()
+    finally:
+        if connection.is_open:
+            connection.close()
+
+
 def main() -> None:
     ensure_dirs()
     task_store.init_db()
     detector = PersonDetector()
 
-    connection = pika.BlockingConnection(connection_parameters())
-    channel = connection.channel()
-    declare_queue(channel)
-    # worker bierze tylko jedną wiadomość naraz - dzięki temu praca rozkłada się równo
-    channel.basic_qos(prefetch_count=1)
+    retry_delay = 1
 
-    def on_message(ch, method, properties, body):
-        process_task(detector, json.loads(body))
-        ch.basic_ack(delivery_tag=method.delivery_tag)
+    def reset_delay():
+        nonlocal retry_delay
+        retry_delay = 1
 
-    channel.basic_consume(queue=QUEUE_NAME, on_message_callback=on_message)
-    print(f"[{WORKER_NAME}] Czekam na zadania z kolejki '{QUEUE_NAME}'...", flush=True)
-    try:
-        channel.start_consuming()
-    except KeyboardInterrupt:
-        print(f"[{WORKER_NAME}] Zatrzymano")
-    finally:
-        if connection.is_open:
-            connection.close()
+    while True:
+        try:
+            consume(detector, reset_delay)
+        except KeyboardInterrupt:
+            print(f"[{WORKER_NAME}] Zatrzymano", flush=True)
+            return
+        except pika.exceptions.AMQPError as error:
+            # RabbitMQ nie działa albo zerwał połączenie - czekamy i próbujemy ponownie.
+            # Niepotwierdzone zadanie wraca do kolejki, więc nic nie ginie.
+            print(f"[{WORKER_NAME}] Brak połączenia z RabbitMQ ({type(error).__name__}), "
+                  f"ponawiam za {retry_delay} s", flush=True)
+            time.sleep(retry_delay)
+            retry_delay = min(retry_delay * 2, 30)
 
 
 if __name__ == "__main__":

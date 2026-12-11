@@ -1,8 +1,10 @@
 """Przechowywanie statusów zadań w SQLite (współdzielone przez API i workery)."""
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from app.config import DB_PATH
 
@@ -16,10 +18,17 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _connect(db_path: Path = None) -> sqlite3.Connection:
+@contextmanager
+def _connect(db_path: Path = None) -> Iterator[sqlite3.Connection]:
+    """Otwiera połączenie, zatwierdza zmiany i zawsze je zamyka.
+    Samo `with sqlite3.connect(...)` tylko zatwierdza transakcję i zostawia plik bazy otwarty."""
     connection = sqlite3.connect(db_path or DB_PATH, timeout=30)
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def init_db(db_path: Path = None) -> None:

@@ -49,13 +49,22 @@ python -m scripts.download_sample_images  # ok. 50 zdjęć z ludźmi (COCO) do i
 
 ### Uruchomienie
 
+Skrypty z `scripts\*.ps1` same korzystają z `.venv`, więc nie trzeba go aktywować.
+
 ```powershell
 docker compose up -d                      # RabbitMQ + dashboard
-uvicorn app.api:app --port 8000           # API (osobny terminal)
+.\scripts\start_api.ps1                   # API (osobny terminal, Ctrl+C zatrzymuje)
 .\scripts\start_workers.ps1 -Count 8      # 8 workerów w tle, logi w logs\
 ```
 
-Zatrzymanie workerów: `.\scripts\stop_workers.ps1`, a RabbitMQ: `docker compose down`.
+- Zatrzymanie workerów: `.\scripts\stop_workers.ps1`, a RabbitMQ: `docker compose down`.
+- Workery uruchomione przy wyłączonym RabbitMQ nie padają, tylko czekają i ponawiają połączenie.
+- Logi workera: `Get-Content logs\worker_1.log -Encoding utf8`.
+- Czysty start (np. przed prezentacją): zatrzymaj API (Ctrl+C) i uruchom `.\scripts\reset_data.ps1`.
+  Skrypt zatrzymuje workery i czyści `tasks.db`, `output\` oraz `uploads\`.
+
+Pozostałe komendy `python ...` z tego README wymagają aktywnego środowiska (`.\.venv\Scripts\Activate.ps1`).
+Jeśli PowerShell blokuje aktywację, wystarczy raz uruchomić `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 ### Prezentacja: 1000 zdjęć i równoległe workery
 
@@ -73,7 +82,8 @@ Zatrzymanie workerów: `.\scripts\stop_workers.ps1`, a RabbitMQ: `docker compose
    ```
    Wykres **Message rates** pokazuje konsumowanie (`deliver` / `ack`), kolejka maleje do zera,
    a zakładka **Consumers** pokazuje 10 podłączonych konsumerów.
-5. Wynik dowolnego zadania: `GET /tasks/{task_id}`, a zdjęcia z prostokątami są w `output/`.
+5. Wynik dowolnego zadania: `GET /tasks/{task_id}` (w miejsce `{task_id}` wklej ID zwrócone
+   przez `/detect/...`, a nie adres zdjęcia), a zdjęcia z prostokątami są w `output/`.
 
 Można też zrobić wszystko jednym poleceniem, gdy workery już działają (skrypt pokazuje postęp):
 `python -m scripts.enqueue_bulk --count 1000`. Na 8 workerach 1000 zdjęć przetwarza się w ok. 45 s.
