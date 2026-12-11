@@ -1,14 +1,32 @@
-﻿.venv/
+﻿# Środowiska Pythona
+.venv/
 venv/
+.venv-export/
+.env
+
+# Pliki generowane przez Pythona i testy
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+htmlcov/
 
 # Dane generowane podczas działania projektu
-models/*
-!models/yolov8n.onnx
 images/
 uploads/
 output/
 logs/
+*.log
 tasks.db*
+
+# Modele: w repozytorium jest tylko gotowy yolov8n.onnx
+models/*
+!models/yolov8n.onnx
+*.pt
+
+# Edytory i system
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
