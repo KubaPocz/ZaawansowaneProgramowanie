@@ -2,3 +2,12 @@
 venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+
+# Dane generowane podczas działania projektu
+models/
+images/
+uploads/
+output/
+logs/
+tasks.db*

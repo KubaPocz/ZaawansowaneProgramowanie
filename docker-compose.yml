@@ -1,0 +1,12 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: person-detection-rabbitmq
+    ports:
+      - "5672:5672"     # AMQP - API i workery
+      - "15672:15672"   # Management Plugin - dashboard (guest / guest)
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+volumes:
+  rabbitmq_data:
