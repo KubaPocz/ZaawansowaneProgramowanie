@@ -12,7 +12,9 @@ OUTPUT_DIR = Path(os.getenv("OUTPUT_DIR", BASE_DIR / "output"))
 DB_PATH = Path(os.getenv("DB_PATH", BASE_DIR / "tasks.db"))
 
 # Detekcja
-CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.5"))
+MODEL_PATH = Path(os.getenv("MODEL_PATH", MODELS_DIR / "yolov8n.onnx"))
+CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.35"))
+NMS_THRESHOLD = float(os.getenv("NMS_THRESHOLD", "0.45"))
 
 # RabbitMQ
 RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")

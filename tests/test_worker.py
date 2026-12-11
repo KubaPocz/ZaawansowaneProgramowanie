@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from app import task_store, worker
-from app.config import IMAGES_DIR, MODELS_DIR, ensure_dirs
+from app.config import IMAGES_DIR, ensure_dirs
 from app.detector import Detection, PersonDetector, decode_image, draw_detections
 
 
@@ -60,6 +60,13 @@ def test_draw_detections_keeps_original():
     assert image.sum() == 0 and result.sum() > 0
 
 
-@pytest.mark.skipif(not (MODELS_DIR / "frozen_inference_graph.pb").exists(), reason="model nie został pobrany")
 def test_real_detector_finds_nobody_on_empty_image():
     assert PersonDetector().detect(np.zeros((300, 300, 3), dtype=np.uint8)) == []
+
+
+def test_real_detector_finds_person():
+    # prosta sylwetka nie wystarczy, więc test korzysta z prawdziwego zdjęcia, jeśli jest pobrane
+    sample = Path(__file__).resolve().parent.parent / "images" / "basketball1.png"
+    if not sample.exists():
+        pytest.skip("brak przykładowego zdjęcia images/basketball1.png")
+    assert len(PersonDetector().detect(cv2.imread(str(sample)))) == 2

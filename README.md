@@ -6,7 +6,13 @@ Repozytorium na potrzeby przedmiotu Zaawansowane Programowanie.
 
 API w FastAPI, które liczy osoby na zdjęciach. Każdy endpoint tylko zapisuje zadanie
 i wrzuca je do kolejki RabbitMQ, a zdjęcia równolegle analizują workery (konsumery).
-Detekcja: OpenCV DNN z gotowym modelem SSD MobileNet v2 (COCO) z TensorFlow Object Detection API.
+Detekcja: OpenCV DNN z gotowym modelem YOLOv8n (COCO) w formacie ONNX, plik `models/yolov8n.onnx`
+jest w repozytorium. Do uruchomienia nie trzeba PyTorcha, wystarczy OpenCV.
+
+Najpierw był używany SSD MobileNet v2 z TensorFlow Object Detection API, ale na zdjęciu tłumu
+(28 osób) wykrywał 23, w tym jeden fałszywy prostokąt na całe zdjęcie. YOLOv8n wykrywa wszystkie 28
+i jest przy tym szybszy (ok. 40 ms na zdjęcie zamiast ok. 65 ms).
+Jak powstał plik ONNX: `scripts/export_yolo_model.py`.
 Każde przetworzone zdjęcie jest zapisywane w `output/<task_id>.jpg` z prostokątami wokół wykrytych osób.
 
 ```
@@ -38,7 +44,6 @@ Interaktywna dokumentacja: http://localhost:8000/docs
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m scripts.download_model          # model SSD MobileNet do models/
 python -m scripts.download_sample_images  # ok. 50 zdjęć z ludźmi (COCO) do images/
 ```
 

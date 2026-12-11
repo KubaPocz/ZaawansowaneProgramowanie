@@ -1,14 +1,15 @@
-"""Wykrywanie osób na zdjęciu przy użyciu OpenCV DNN i modelu SSD MobileNet v2 (COCO)."""
+"""Wykrywanie osób na zdjęciu przy użyciu OpenCV DNN i modelu YOLOv8n (COCO, format ONNX)."""
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from app.config import CONFIDENCE_THRESHOLD, MODELS_DIR
+from app.config import CONFIDENCE_THRESHOLD, MODEL_PATH, NMS_THRESHOLD
 
-PERSON_CLASS_ID = 1  # w zbiorze COCO klasa 1 to "person"
-INPUT_SIZE = (300, 300)
+PERSON_CLASS_ID = 0  # w YOLO (COCO, 80 klas) klasa 0 to "person"
+INPUT_SIZE = 640
+PADDING_COLOR = (114, 114, 114)
 
 
 @dataclass
@@ -21,32 +22,56 @@ class Detection:
 
 
 class PersonDetector:
-    def __init__(self, models_dir: Path = MODELS_DIR, threshold: float = CONFIDENCE_THRESHOLD):
-        weights = models_dir / "frozen_inference_graph.pb"
-        config = models_dir / "ssd_mobilenet_v2_coco_2018_03_29.pbtxt"
-        if not weights.exists() or not config.exists():
-            raise FileNotFoundError(
-                f"Brak modelu w {models_dir}. Uruchom: python -m scripts.download_model"
-            )
-        self.net = cv2.dnn.readNetFromTensorflow(str(weights), str(config))
+    def __init__(self, model_path: Path = MODEL_PATH,
+                 threshold: float = CONFIDENCE_THRESHOLD, nms_threshold: float = NMS_THRESHOLD):
+        if not model_path.exists():
+            raise FileNotFoundError(f"Brak modelu: {model_path}")
+        self.net = cv2.dnn.readNetFromONNX(str(model_path))
         self.threshold = threshold
+        self.nms_threshold = nms_threshold
+
+    @staticmethod
+    def _letterbox(image: np.ndarray) -> tuple[np.ndarray, float, int, int]:
+        """Skaluje zdjęcie do 640x640 z zachowaniem proporcji (puste miejsce wypełnia szarym)."""
+        height, width = image.shape[:2]
+        scale = min(INPUT_SIZE / width, INPUT_SIZE / height)
+        new_width, new_height = round(width * scale), round(height * scale)
+        left, top = (INPUT_SIZE - new_width) // 2, (INPUT_SIZE - new_height) // 2
+        canvas = np.full((INPUT_SIZE, INPUT_SIZE, 3), PADDING_COLOR, dtype=np.uint8)
+        canvas[top:top + new_height, left:left + new_width] = cv2.resize(image, (new_width, new_height))
+        return canvas, scale, left, top
 
     def detect(self, image: np.ndarray) -> list[Detection]:
         height, width = image.shape[:2]
-        blob = cv2.dnn.blobFromImage(image, size=INPUT_SIZE, swapRB=True, crop=False)
+        canvas, scale, left, top = self._letterbox(image)
+        blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, (INPUT_SIZE, INPUT_SIZE), swapRB=True, crop=False)
         self.net.setInput(blob)
-        output = self.net.forward()  # kształt (1, 1, N, 7)
+        # wyjście (1, 84, 8400): dla każdej z 8400 propozycji środek, rozmiar i 80 wyników klas
+        output = self.net.forward()[0].T
 
+        scores = output[:, 4 + PERSON_CLASS_ID]
+        candidates = scores >= self.threshold
+        scores = scores[candidates]
+        boxes = []
+        for cx, cy, box_width, box_height in output[candidates, :4]:
+            boxes.append([
+                (cx - box_width / 2 - left) / scale,
+                (cy - box_height / 2 - top) / scale,
+                box_width / scale,
+                box_height / scale,
+            ])
+
+        # Non-Maximum Suppression usuwa powtórzone prostokąty tej samej osoby
+        keep = cv2.dnn.NMSBoxes(boxes, scores.tolist(), self.threshold, self.nms_threshold)
         detections = []
-        for _, class_id, confidence, x1, y1, x2, y2 in output[0, 0]:
-            if int(class_id) != PERSON_CLASS_ID or confidence < self.threshold:
-                continue
+        for index in np.array(keep, dtype=int).flatten():
+            x, y, box_width, box_height = boxes[index]
             detections.append(Detection(
-                x1=max(0, int(x1 * width)),
-                y1=max(0, int(y1 * height)),
-                x2=min(width - 1, int(x2 * width)),
-                y2=min(height - 1, int(y2 * height)),
-                confidence=float(confidence),
+                x1=max(0, int(x)),
+                y1=max(0, int(y)),
+                x2=min(width - 1, int(x + box_width)),
+                y2=min(height - 1, int(y + box_height)),
+                confidence=float(scores[index]),
             ))
         return detections
 

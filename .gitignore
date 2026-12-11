@@ -1,11 +1,12 @@
-.venv/
+﻿.venv/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 
 # Dane generowane podczas działania projektu
-models/
+models/*
+!models/yolov8n.onnx
 images/
 uploads/
 output/
