@@ -6,14 +6,18 @@ właściwą detekcję wykonują workery (app/worker.py).
 Uruchomienie: uvicorn app.api:app
 Dokumentacja: http://localhost:8000/docs
 """
+import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import HttpUrl
 
 from app import task_store
 from app.broker import Publisher
-from app.config import IMAGES_DIR, ensure_dirs
+from app.config import IMAGES_DIR, UPLOADS_DIR, ensure_dirs
+from app.detector import decode_image
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 app = FastAPI(title="Liczenie osób na zdjęciu")
 ensure_dirs()
@@ -45,6 +49,22 @@ def detect_local(path: str = Query(..., description="Ścieżka do zdjęcia na dy
 @app.get("/detect/url", status_code=202)
 def detect_url(url: HttpUrl = Query(..., description="Adres URL zdjęcia w Internecie (http/https)")):
     return enqueue("url", str(url))
+
+
+@app.post("/detect/upload", status_code=202)
+def detect_upload(file: UploadFile = File(..., description="Zdjęcie do analizy (jpg, png, ...)")):
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Plik jest za duży (limit 20 MB)")
+    try:
+        decode_image(data)  # od razu odrzucamy pliki, które nie są zdjęciami
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    suffix = Path(file.filename or "").suffix.lower() or ".jpg"
+    upload_path = UPLOADS_DIR / f"{uuid.uuid4()}{suffix}"
+    upload_path.write_bytes(data)
+    return enqueue("upload", str(upload_path))
 
 
 @app.get("/tasks/{task_id}")

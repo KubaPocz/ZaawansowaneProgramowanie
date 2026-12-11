@@ -34,7 +34,7 @@ def download_image(url: str) -> np.ndarray:
 
 
 def load_source(source_type: str, source: str) -> np.ndarray:
-    if source_type == "local":
+    if source_type in ("local", "upload"):
         return load_image(source)
     if source_type == "url":
         return download_image(source)
