@@ -1,0 +1,70 @@
+"""Konsumer kolejki: pobiera zadania, liczy osoby, zapisuje zdjęcie z prostokątami i wynik.
+
+Uruchomienie: python -m app.worker
+Kilka workerów naraz = kilka procesów (patrz scripts/start_workers.ps1).
+"""
+import json
+import os
+import socket
+
+import cv2
+import numpy as np
+import pika
+
+from app import task_store
+from app.broker import connection_parameters, declare_queue
+from app.config import OUTPUT_DIR, QUEUE_NAME, ensure_dirs
+from app.detector import PersonDetector, draw_detections, load_image
+
+WORKER_NAME = f"{socket.gethostname()}-{os.getpid()}"
+
+
+def load_source(source_type: str, source: str) -> np.ndarray:
+    if source_type == "local":
+        return load_image(source)
+    raise ValueError(f"Nieznany typ źródła: {source_type}")
+
+
+def process_task(detector: PersonDetector, message: dict) -> None:
+    task_id = message["task_id"]
+    task_store.mark_processing(task_id, WORKER_NAME)
+    try:
+        image = load_source(message["source_type"], message["source"])
+        detections = detector.detect(image)
+        output_path = OUTPUT_DIR / f"{task_id}.jpg"
+        cv2.imwrite(str(output_path), draw_detections(image, detections))
+        task_store.mark_done(task_id, len(detections), str(output_path))
+        print(f"[{WORKER_NAME}] {task_id}: {len(detections)} os.", flush=True)
+    except Exception as error:
+        task_store.mark_failed(task_id, str(error))
+        print(f"[{WORKER_NAME}] {task_id}: BŁĄD {error}", flush=True)
+
+
+def main() -> None:
+    ensure_dirs()
+    task_store.init_db()
+    detector = PersonDetector()
+
+    connection = pika.BlockingConnection(connection_parameters())
+    channel = connection.channel()
+    declare_queue(channel)
+    # worker bierze tylko jedną wiadomość naraz - dzięki temu praca rozkłada się równo
+    channel.basic_qos(prefetch_count=1)
+
+    def on_message(ch, method, properties, body):
+        process_task(detector, json.loads(body))
+        ch.basic_ack(delivery_tag=method.delivery_tag)
+
+    channel.basic_consume(queue=QUEUE_NAME, on_message_callback=on_message)
+    print(f"[{WORKER_NAME}] Czekam na zadania z kolejki '{QUEUE_NAME}'...", flush=True)
+    try:
+        channel.start_consuming()
+    except KeyboardInterrupt:
+        print(f"[{WORKER_NAME}] Zatrzymano")
+    finally:
+        if connection.is_open:
+            connection.close()
+
+
+if __name__ == "__main__":
+    main()

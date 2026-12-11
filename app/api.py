@@ -1,23 +1,29 @@
 """API do liczenia osób na zdjęciach.
 
-Uruchomienie: uvicorn app.api:app --reload
+Endpointy tylko zapisują zadanie i wrzucają je do kolejki RabbitMQ,
+właściwą detekcję wykonują workery (app/worker.py).
+
+Uruchomienie: uvicorn app.api:app
 Dokumentacja: http://localhost:8000/docs
 """
-from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 
+from app import task_store
+from app.broker import Publisher
 from app.config import IMAGES_DIR, ensure_dirs
-from app.detector import PersonDetector, load_image
 
 app = FastAPI(title="Liczenie osób na zdjęciu")
 ensure_dirs()
+task_store.init_db()
+publisher = Publisher()
 
 
-@lru_cache
-def get_detector() -> PersonDetector:
-    return PersonDetector()
+def enqueue(source_type: str, source: str) -> dict:
+    task_id = task_store.create_task(source_type, source)
+    publisher.publish({"task_id": task_id, "source_type": source_type, "source": source})
+    return {"task_id": task_id, "status": task_store.STATUS_QUEUED}
 
 
 def resolve_local_path(path: str) -> Path:
@@ -27,15 +33,17 @@ def resolve_local_path(path: str) -> Path:
         candidate = IMAGES_DIR / candidate
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail=f"Nie znaleziono pliku: {candidate}")
-    return candidate
+    return candidate.resolve()
 
 
-@app.get("/detect/local")
+@app.get("/detect/local", status_code=202)
 def detect_local(path: str = Query(..., description="Ścieżka do zdjęcia na dysku (względna do images/ lub bezwzględna)")):
-    image_path = resolve_local_path(path)
-    try:
-        image = load_image(image_path)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    detections = get_detector().detect(image)
-    return {"path": str(image_path), "people_count": len(detections)}
+    return enqueue("local", str(resolve_local_path(path)))
+
+
+@app.get("/tasks/{task_id}")
+def get_task(task_id: str):
+    task = task_store.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Nie ma takiego zadania")
+    return task
