@@ -9,6 +9,7 @@ Dokumentacja: http://localhost:8000/docs
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import HttpUrl
 
 from app import task_store
 from app.broker import Publisher
@@ -39,6 +40,11 @@ def resolve_local_path(path: str) -> Path:
 @app.get("/detect/local", status_code=202)
 def detect_local(path: str = Query(..., description="Ścieżka do zdjęcia na dysku (względna do images/ lub bezwzględna)")):
     return enqueue("local", str(resolve_local_path(path)))
+
+
+@app.get("/detect/url", status_code=202)
+def detect_url(url: HttpUrl = Query(..., description="Adres URL zdjęcia w Internecie (http/https)")):
+    return enqueue("url", str(url))
 
 
 @app.get("/tasks/{task_id}")

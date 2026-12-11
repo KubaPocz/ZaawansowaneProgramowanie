@@ -10,18 +10,34 @@ import socket
 import cv2
 import numpy as np
 import pika
+import requests
 
 from app import task_store
 from app.broker import connection_parameters, declare_queue
 from app.config import OUTPUT_DIR, QUEUE_NAME, ensure_dirs
-from app.detector import PersonDetector, draw_detections, load_image
+from app.detector import PersonDetector, decode_image, draw_detections, load_image
 
 WORKER_NAME = f"{socket.gethostname()}-{os.getpid()}"
+MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
+HTTP_HEADERS = {"User-Agent": "person-detection-worker/1.0"}
+
+
+def download_image(url: str) -> np.ndarray:
+    with requests.get(url, headers=HTTP_HEADERS, timeout=20, stream=True) as response:
+        response.raise_for_status()
+        data = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            data.extend(chunk)
+            if len(data) > MAX_DOWNLOAD_BYTES:
+                raise ValueError("Zdjęcie jest za duże (limit 20 MB)")
+    return decode_image(bytes(data))
 
 
 def load_source(source_type: str, source: str) -> np.ndarray:
     if source_type == "local":
         return load_image(source)
+    if source_type == "url":
+        return download_image(source)
     raise ValueError(f"Nieznany typ źródła: {source_type}")
 
 
